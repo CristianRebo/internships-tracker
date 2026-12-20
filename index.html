@@ -62,6 +62,16 @@ a.lk:hover{text-decoration:underline}
 .cycle-tag{font-size:10.5px;border:1px solid var(--border);border-radius:6px;padding:2px 6px;color:var(--muted)}
 .cm{color:var(--muted);font-size:12px;max-width:260px}
 .dates{font-size:12px;color:var(--warn);font-weight:600}
+.dl{display:inline-block;margin-top:3px;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:8px;background:rgba(232,185,90,.13);color:var(--warn)}
+.dl.urgent{background:rgba(240,112,132,.16);color:var(--bad)}
+.dl.past{background:rgba(150,165,155,.13);color:#9aa8a0;text-decoration:line-through}
+.pri{font-size:10px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle}
+.pri-High{background:rgba(240,112,132,.16);color:var(--bad)}.pri-Medium{background:rgba(232,185,90,.13);color:var(--warn)}.pri-Low{background:rgba(150,165,155,.13);color:#9aa8a0}
+.next{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:6px 0;margin-bottom:18px}
+.next-e{display:flex;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--border);font-size:12.5px;cursor:pointer}
+.next-e:last-child{border-bottom:none}.next-e:hover{background:var(--green-light)}
+.next-d{min-width:92px;font-weight:700;color:var(--warn)}.next-d.urgent{color:var(--bad)}
+.next-t{flex:1}.next-t span{color:var(--muted)}
 .section-t{font-size:16px;font-weight:700;margin:26px 0 12px}
 .log{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:4px 0;max-height:420px;overflow-y:auto}
 .log-e{display:flex;gap:12px;padding:9px 14px;border-bottom:1px solid var(--border);font-size:12.5px}
@@ -106,6 +116,11 @@ a.lk:hover{text-decoration:underline}
 
 <div class="stats" id="stats"></div>
 
+<div id="nextSection">
+  <div class="section-t" style="margin-top:0">Next deadlines</div>
+  <div class="next" id="next"></div>
+</div>
+
 <div class="controls">
   <input type="text" id="search" placeholder="Search company, role, location, comments…" oninput="render()">
   <select id="cycleF" onchange="render()">
@@ -121,7 +136,7 @@ a.lk:hover{text-decoration:underline}
     <th onclick="sortBy('location')">Location</th>
     <th onclick="sortBy('cycle')">Cycle</th>
     <th onclick="sortBy('status')">Status</th>
-    <th onclick="sortBy('dates')">Dates / Assessment</th>
+    <th onclick="sortBy('deadline')">Deadline / Dates</th>
     <th>Link</th>
     <th>Comments</th>
   </tr></thead>
@@ -154,6 +169,8 @@ a.lk:hover{text-decoration:underline}
       </select></div>
       <div class="fld"><label>Dates / assessment deadline</label><input id="f_dates" placeholder="e.g. OA by 20 Nov"></div>
       <div class="fld full"><label>Application link</label><input id="f_link" placeholder="https://…"></div>
+      <div class="fld"><label>Deadline (closing date or assessment due)</label><input type="date" id="f_deadline"></div>
+      <div class="fld"><label>Priority</label><select id="f_priority"><option value="">—</option><option>High</option><option>Medium</option><option>Low</option></select></div>
       <div class="fld"><label>Company website (for logo)</label><input id="f_domain" placeholder="e.g. jpmorgan.com"></div>
       <div class="fld"><label></label></div>
       <div class="fld full"><label>Comments</label><textarea id="f_comments" rows="3"></textarea></div>
@@ -194,6 +211,18 @@ function logoHTML(d){
   return `<div class="logo" style="--lc:${hashColor(d.company)}"><img loading="lazy" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&sz=64" onerror="this.parentNode.textContent='${esc(initials(d.company))}'" alt=""></div>`;
 }
 function statusClass(s){return "b-"+s.replace(/\s/g,"");}
+const OPEN=["To Apply","Verify","Assessment","Interview","Networking"];
+function daysLeft(iso){if(!/^\d{4}-\d{2}-\d{2}$/.test(iso||""))return null;const t=new Date();t.setHours(0,0,0,0);return Math.round((new Date(iso+"T00:00:00")-t)/864e5);}
+function dlText(n){return n<0?`${-n}d ago`:n===0?"today":n===1?"tomorrow":`in ${n}d`;}
+function dlBadge(d){const n=daysLeft(d.deadline);if(n===null)return "";const past=n<0;return `<div><span class="dl ${past?"past":n<=7?"urgent":""}">${esc(d.deadline)} · ${dlText(n)}</span></div>`;}
+function dueSoon(){return data.filter(d=>OPEN.includes(d.status)&&(n=>n!==null&&n>=0&&n<=7)(daysLeft(d.deadline))).length;}
+function renderNext(){
+  const rows=data.map((d,i)=>({...d,_i:i,_n:daysLeft(d.deadline)})).filter(d=>d._n!==null&&d._n>=0&&OPEN.includes(d.status)).sort((a,b)=>a._n-b._n).slice(0,10);
+  const el=document.getElementById("nextSection");
+  if(!rows.length){el.style.display="none";return;}
+  el.style.display="block";
+  document.getElementById("next").innerHTML=rows.map(d=>`<div class="next-e" onclick="openModal(${d._i})"><div class="next-d ${d._n<=7?"urgent":""}">${dlText(d._n)}</div><div class="next-t"><b>${esc(d.company)}</b> <span>${esc(d.role)} · ${esc(d.status)}</span></div><div>${esc(d.deadline)}</div></div>`).join("");
+}
 
 function greet(){
   const h=new Date().getHours();
@@ -218,6 +247,7 @@ function stats(){
     <div class="stat" style="--c:var(--warn)"><div class="n">${c("Waiting")}</div><div class="l">Waiting</div></div>
     <div class="stat" style="--c:var(--purple)"><div class="n">${c("To Apply")}</div><div class="l">To apply</div></div>
     <div class="stat" style="--c:#ff9d55"><div class="n">${c("Verify")}</div><div class="l">To verify</div></div>
+    <div class="stat" style="--c:var(--bad)"><div class="n">${dueSoon()}</div><div class="l">Due ≤7 days</div></div>
     <div class="stat" style="--c:var(--bad)"><div class="n">${c("Rejected")+c("Closed")}</div><div class="l">Closed</div></div>`;
 }
 
@@ -233,8 +263,10 @@ function filtered(){
   let rows=data.map((d,i)=>({...d,_i:i})).filter(d=>
     (!q||[d.company,d.role,d.location,d.comments,d.status].join(" ").toLowerCase().includes(q))
     &&(!cy||d.cycle===cy)&&(!statusFilter||d.status===statusFilter));
-  if(sortKey)rows.sort((a,b)=>(""+a[sortKey]).localeCompare(""+b[sortKey])*(sortAsc?1:-1));
-  else rows.sort((a,b)=>b.cycle.localeCompare(a.cycle)||STATUSES.indexOf(a.status)-STATUSES.indexOf(b.status));
+  const dk=d=>d.deadline||"9999";
+  if(sortKey==="deadline")rows.sort((a,b)=>dk(a).localeCompare(dk(b))*(sortAsc?1:-1));
+  else if(sortKey)rows.sort((a,b)=>(""+(a[sortKey]||"")).localeCompare(""+(b[sortKey]||""))*(sortAsc?1:-1));
+  else rows.sort((a,b)=>(b.cycle||"").localeCompare(a.cycle||"")||STATUSES.indexOf(a.status)-STATUSES.indexOf(b.status)||dk(a).localeCompare(dk(b)));
   return rows;
 }
 function sortBy(k){if(sortKey===k)sortAsc=!sortAsc;else{sortKey=k;sortAsc=true;}render();}
@@ -248,14 +280,14 @@ function renderLog(){
     `<div class="log-e"><div class="log-d">${esc(e.date)}</div><div class="log-t">${esc(e.text).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>")}</div></div>`).join("");
 }
 function render(){
-  greet();stats();chips();renderLog();
+  greet();stats();renderNext();chips();renderLog();
   document.getElementById("tbody").innerHTML=filtered().map(d=>`
    <tr class="row" onclick="openModal(${d._i})">
-    <td><div class="co-cell">${logoHTML(d)}<div><div class="co">${esc(d.company)}</div><div class="role">${esc(d.role)}</div></div></div></td>
+    <td><div class="co-cell">${logoHTML(d)}<div><div class="co">${esc(d.company)}${d.priority?`<span class="pri pri-${esc(d.priority)}">${esc(d.priority)}</span>`:""}</div><div class="role">${esc(d.role)}</div></div></div></td>
     <td>${esc(d.location)}</td>
     <td><span class="cycle-tag">${esc(d.cycle)}</span></td>
     <td><span class="badge ${statusClass(d.status)}">${esc(d.status)}</span></td>
-    <td class="dates">${esc(d.dates)||""}</td>
+    <td class="dates">${esc(d.dates)||""}${dlBadge(d)}</td>
     <td>${d.link&&/^https?:/.test(d.link)?`<a class="lk" href="${esc(d.link)}" target="_blank" onclick="event.stopPropagation()">Open ↗</a>`:esc(d.link)||"—"}</td>
     <td class="cm">${esc(d.comments)}</td>
    </tr>`).join("");
@@ -266,7 +298,7 @@ function render(){
   }else cs.style.display="none";
 }
 
-const F=["company","role","location","cycle","status","dates","link","domain","comments"];
+const F=["company","role","location","cycle","status","dates","deadline","priority","link","domain","comments"];
 function openModal(i){
   editIdx=(typeof i==="number")?i:null;
   document.getElementById("mTitle").textContent=editIdx===null?"Add application":"Edit application";
@@ -276,7 +308,7 @@ function openModal(i){
 }
 function closeModal(){document.getElementById("overlay").classList.remove("show");}
 function saveRow(){
-  const row={};F.forEach(f=>row[f]=document.getElementById("f_"+f).value.trim());
+  const row=editIdx===null?{}:{...data[editIdx]};F.forEach(f=>row[f]=document.getElementById("f_"+f).value.trim());
   if(!row.company)return alert("Company required");
   if(editIdx===null){data.push(row);toast("Application added");}else{data[editIdx]=row;toast("Saved");}
   save();closeModal();render();
