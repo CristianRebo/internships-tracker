@@ -26,7 +26,7 @@ button:hover{border-color:var(--green);box-shadow:0 2px 8px rgba(61,107,79,.15)}
 button.primary{background:var(--green);border-color:var(--green);color:#0f1512;font-weight:600}
 button.danger{color:var(--bad)}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:18px}
-.stat{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;text-align:center}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;text-align:center;font:inherit;color:var(--text);cursor:pointer}
 .stat .n{font-size:24px;font-weight:800;color:var(--c,var(--text))}
 .stat .l{color:var(--muted);font-size:11px;margin-top:2px;text-transform:uppercase;letter-spacing:.5px}
 .controls{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
@@ -197,10 +197,10 @@ const LOGKEY = "tracker-log-v1";
 const STATUSES=["Interview","Assessment","Accepted","Waiting","To Apply","Verify","Networking","Rejected","Closed"];
 const LOGO_COLORS=["#3b73c9","#7c5cc9","#2a9d8f","#c2549a","#c98a1b","#2e9e6b","#5560c9","#b3574f"];
 const KEY="tracker-simple-v2";
-let data=load(), editIdx=null, statusFilter="", sortKey=null, sortAsc=true;
+let data=load(), editIdx=null, statusFilter="Active", sortKey=null, sortAsc=true;
 
 function load(){try{const s=localStorage.getItem(KEY);if(s)return JSON.parse(s);}catch(e){}return JSON.parse(JSON.stringify(SEED));}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));return true;}catch(e){alert("NOT SAVED: the browser refused to store the change ("+e.name+"). Click Export JSON now, before closing this page.");return false;}}
 function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",2000);}
 function esc(s){return(""+(s||"")).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
 function initials(c){return c.split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase();}
@@ -212,10 +212,14 @@ function logoHTML(d){
 }
 function statusClass(s){return "b-"+s.replace(/\s/g,"");}
 const OPEN=["To Apply","Verify","Assessment","Interview","Networking"];
+const isOverdue=d=>OPEN.includes(d.status)&&(n=>n!==null&&n<0)(daysLeft(d.deadline));
+const isDue=d=>OPEN.includes(d.status)&&(n=>n!==null&&n>=0&&n<=7)(daysLeft(d.deadline));
+const GROUPS={"Due":isDue,"Active":d=>!["Rejected","Closed"].includes(d.status),"In process":d=>["Interview","Assessment"].includes(d.status),"Overdue":isOverdue,"Finished":d=>["Rejected","Closed"].includes(d.status)};
+const matches=(d,f)=>!f||(GROUPS[f]?GROUPS[f](d):d.status===f);
+function pick(f){statusFilter=f;render();}
 function daysLeft(iso){if(!/^\d{4}-\d{2}-\d{2}$/.test(iso||""))return null;const t=new Date();t.setHours(0,0,0,0);return Math.round((new Date(iso+"T00:00:00")-t)/864e5);}
 function dlText(n){return n<0?`${-n}d ago`:n===0?"today":n===1?"tomorrow":`in ${n}d`;}
 function dlBadge(d){const n=daysLeft(d.deadline);if(n===null)return "";const past=n<0;return `<div><span class="dl ${past?"past":n<=7?"urgent":""}">${esc(d.deadline)} · ${dlText(n)}</span></div>`;}
-function dueSoon(){return data.filter(d=>OPEN.includes(d.status)&&(n=>n!==null&&n>=0&&n<=7)(daysLeft(d.deadline))).length;}
 function renderNext(){
   const rows=data.map((d,i)=>({...d,_i:i,_n:daysLeft(d.deadline)})).filter(d=>d._n!==null&&d._n>=0&&OPEN.includes(d.status)).sort((a,b)=>a._n-b._n).slice(0,10);
   const el=document.getElementById("nextSection");
@@ -240,21 +244,15 @@ function greet(){
 function stats(){
   const c=s=>data.filter(d=>d.status===s).length;
   const live=c("Interview")+c("Assessment");
-  document.getElementById("stats").innerHTML=`
-    <div class="stat"><div class="n">${data.length}</div><div class="l">Total</div></div>
-    <div class="stat" style="--c:var(--info)"><div class="n">${live}</div><div class="l">In process</div></div>
-    <div class="stat" style="--c:var(--ok)"><div class="n">${c("Accepted")}</div><div class="l">Accepted</div></div>
-    <div class="stat" style="--c:var(--warn)"><div class="n">${c("Waiting")}</div><div class="l">Waiting</div></div>
-    <div class="stat" style="--c:var(--purple)"><div class="n">${c("To Apply")}</div><div class="l">To apply</div></div>
-    <div class="stat" style="--c:#ff9d55"><div class="n">${c("Verify")}</div><div class="l">To verify</div></div>
-    <div class="stat" style="--c:var(--bad)"><div class="n">${dueSoon()}</div><div class="l">Due ≤7 days</div></div>
-    <div class="stat" style="--c:var(--bad)"><div class="n">${c("Rejected")+c("Closed")}</div><div class="l">Closed</div></div>`;
+  const box=(n,l,f,col)=>`<button class="stat" ${col?`style="--c:${col}"`:""} onclick="pick('${f}')"><div class="n">${n}</div><div class="l">${l}</div></button>`;
+  document.getElementById("stats").innerHTML=box(data.length,"Total","")+box(live,"In process","In process","var(--info)")+box(c("Accepted"),"Accepted","Accepted","var(--ok)")
+    +box(c("Waiting"),"Waiting","Waiting","var(--warn)")+box(c("To Apply"),"To apply","To Apply","var(--purple)")+box(c("Verify"),"To verify","Verify","#ff9d55")
+    +box(data.filter(isDue).length,"Due ≤7 days","Due","var(--bad)")+box(data.filter(isOverdue).length,"Overdue","Overdue","var(--bad)")+box(c("Rejected")+c("Closed"),"Closed","Finished","var(--bad)");
 }
 
 function chips(){
-  const counts={};data.forEach(d=>counts[d.status]=(counts[d.status]||0)+1);
-  document.getElementById("chips").innerHTML=["",...STATUSES].map(s=>
-    `<span class="chip ${statusFilter===s?'on':''}" onclick="statusFilter='${s}';render()">${s||"All"} <b>${s?(counts[s]||0):data.length}</b></span>`).join("");
+  document.getElementById("chips").innerHTML=["Active","","Overdue",...STATUSES].map(s=>
+    `<span class="chip ${statusFilter===s?'on':''}" onclick="pick('${s}')">${s||"All"} <b>${data.filter(d=>matches(d,s)).length}</b></span>`).join("");
 }
 
 function filtered(){
@@ -262,11 +260,12 @@ function filtered(){
   const cy=document.getElementById("cycleF").value;
   let rows=data.map((d,i)=>({...d,_i:i})).filter(d=>
     (!q||[d.company,d.role,d.location,d.comments,d.status].join(" ").toLowerCase().includes(q))
-    &&(!cy||d.cycle===cy)&&(!statusFilter||d.status===statusFilter));
+    &&(!cy||d.cycle===cy)&&((q&&statusFilter==="Active")||matches(d,statusFilter)));   // a search also finds rejected and closed rows
+  const pr=d=>({High:0,Medium:1,Low:3}[d.priority]??2);
   const dk=d=>d.deadline||"9999";
   if(sortKey==="deadline")rows.sort((a,b)=>dk(a).localeCompare(dk(b))*(sortAsc?1:-1));
   else if(sortKey)rows.sort((a,b)=>(""+(a[sortKey]||"")).localeCompare(""+(b[sortKey]||""))*(sortAsc?1:-1));
-  else rows.sort((a,b)=>(b.cycle||"").localeCompare(a.cycle||"")||STATUSES.indexOf(a.status)-STATUSES.indexOf(b.status)||dk(a).localeCompare(dk(b)));
+  else rows.sort((a,b)=>(b.cycle||"").localeCompare(a.cycle||"")||STATUSES.indexOf(a.status)-STATUSES.indexOf(b.status)||pr(a)-pr(b)||dk(a).localeCompare(dk(b)));
   return rows;
 }
 function sortBy(k){if(sortKey===k)sortAsc=!sortAsc;else{sortKey=k;sortAsc=true;}render();}
@@ -310,10 +309,11 @@ function closeModal(){document.getElementById("overlay").classList.remove("show"
 function saveRow(){
   const row=editIdx===null?{}:{...data[editIdx]};F.forEach(f=>row[f]=document.getElementById("f_"+f).value.trim());
   if(!row.company)return alert("Company required");
-  if(editIdx===null){data.push(row);toast("Application added");}else{data[editIdx]=row;toast("Saved");}
-  save();closeModal();render();
+  if(editIdx===null){data.push(row);}else data[editIdx]=row;
+  if(save())toast(editIdx===null?"Application added":"Saved");
+  closeModal();render();
 }
-function deleteRow(){if(confirm("Delete this application?")){data.splice(editIdx,1);save();closeModal();render();toast("Deleted");}}
+function deleteRow(){if(confirm("Delete this application?")){data.splice(editIdx,1);if(save())toast("Deleted");closeModal();render();}}
 
 function stamp(){return new Date().toISOString().slice(0,10);}
 function dl(name,content,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();}
@@ -325,10 +325,10 @@ function exportCSV(){
 function importJSON(ev){
   const f=ev.target.files[0];if(!f)return;
   const r=new FileReader();
-  r.onload=()=>{try{const j=JSON.parse(r.result);if(Array.isArray(j)){data=j;save();render();toast("Imported");}else alert("Invalid file");}catch(e){alert("Invalid JSON");}};
+  r.onload=()=>{try{const j=JSON.parse(r.result);if(Array.isArray(j)){data=j;if(save())toast("Imported");render();}else alert("Invalid file");}catch(e){alert("Invalid JSON");}};
   r.readAsText(f);ev.target.value="";
 }
-function resetData(){if(confirm("Reset to original data? Your edits will be lost.")){data=JSON.parse(JSON.stringify(SEED));save();render();toast("Reset done");}}
+function resetData(){if(confirm("Reset to original data? Your edits will be lost.")){data=JSON.parse(JSON.stringify(SEED));if(save())toast("Reset done");render();}}
 
 render();
 </script>
